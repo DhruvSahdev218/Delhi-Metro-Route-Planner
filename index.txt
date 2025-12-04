@@ -1,0 +1,672 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Delhi Metro Route Planner</title>
+    
+    <!-- External Libraries: Tailwind CSS, Leaflet.js, Bootstrap Icons -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+    <style>
+        /* --- Base Styling & Custom Properties --- */
+        :root {
+            --bg-dark: #111827;
+            --bg-light: #f3f4f6;
+            --text-dark: #e5e7eb;
+            --text-light: #1f2937;
+            --panel-dark: rgba(17, 24, 39, 0.7);
+            --panel-light: rgba(255, 255, 255, 0.7);
+            --border-dark: #374151;
+            --border-light: #d1d5db;
+            --shadow-color: rgba(99, 102, 241, 0.5);
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            transition: background-color 0.3s ease, color 0.3s ease;
+        }
+
+        /* --- Theme Modes --- */
+        body.dark-mode {
+            background-color: var(--bg-dark);
+            color: var(--text-dark);
+        }
+
+        body.light-mode {
+            background-color: var(--bg-light);
+            color: var(--text-light);
+        }
+
+        /* --- Glassmorphism & Neon Effects --- */
+        .glass-panel {
+            backdrop-filter: blur(20px) saturate(180%);
+            -webkit-backdrop-filter: blur(20px) saturate(180%);
+            border-radius: 12px;
+            transition: all 0.3s ease;
+        }
+        
+        .dark-mode .glass-panel {
+            background-color: var(--panel-dark);
+            border: 1px solid var(--border-dark);
+        }
+
+        .light-mode .glass-panel {
+            background-color: var(--panel-light);
+            border: 1px solid var(--border-light);
+        }
+
+        .neon-glow {
+            box-shadow: 0 0 5px var(--shadow-color), 0 0 10px var(--shadow-color), 0 0 15px var(--shadow-color);
+        }
+
+        .input-field {
+            transition: box-shadow 0.3s ease, border-color 0.3s ease;
+        }
+        .input-field:focus {
+            box-shadow: 0 0 8px 2px var(--shadow-color);
+            outline: none;
+        }
+        
+        /* --- Leaflet Map Customization --- */
+        #map {
+            height: 100vh;
+            width: 100vw;
+            z-index: 1;
+        }
+
+        .leaflet-tooltip {
+            background-color: var(--panel-dark) !important;
+            border: 1px solid var(--border-dark) !important;
+            color: var(--text-dark) !important;
+            border-radius: 6px !important;
+            box-shadow: none !important;
+        }
+        
+        .light-mode .leaflet-tooltip {
+            background-color: var(--panel-light) !important;
+            border: 1px solid var(--border-light) !important;
+            color: var(--text-light) !important;
+        }
+
+        .station-marker {
+            border-radius: 50%;
+            border: 2px solid white;
+            transition: transform 0.2s ease, box-shadow 0.2s ease;
+        }
+
+        .station-marker-interchange {
+            transform: scale(1.5);
+            border-width: 3px;
+        }
+
+        .station-marker:hover {
+            transform: scale(2);
+            z-index: 1000 !important;
+        }
+
+        @keyframes pulse {
+            0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.7); }
+            70% { transform: scale(1); box-shadow: 0 0 0 10px rgba(255, 255, 255, 0); }
+            100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(255, 255, 255, 0); }
+        }
+
+        .route-path {
+            filter: drop-shadow(0 0 6px);
+        }
+
+        /* --- Auto-suggestion dropdown --- */
+        .autocomplete-items {
+            position: absolute;
+            border: 1px solid #374151;
+            border-top: none;
+            z-index: 99;
+            top: 100%;
+            left: 0;
+            right: 0;
+            max-height: 200px;
+            overflow-y: auto;
+        }
+        
+        .autocomplete-items div {
+            padding: 10px;
+            cursor: pointer;
+            border-bottom: 1px solid #374151;
+        }
+
+        .dark-mode .autocomplete-items div { background-color: #1f2937; }
+        .light-mode .autocomplete-items div { background-color: #fff; }
+
+        .autocomplete-items div:hover, .autocomplete-active {
+            background-color: #4f46e5 !important;
+            color: #fff;
+        }
+
+        /* --- Scrollbar styling --- */
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #1f2937; }
+        ::-webkit-scrollbar-thumb { background: #4f46e5; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #6366f1; }
+        
+        .light-mode ::-webkit-scrollbar-track { background: #e5e7eb; }
+        .light-mode ::-webkit-scrollbar-thumb { background: #818cf8; }
+        .light-mode ::-webkit-scrollbar-thumb:hover { background: #6366f1; }
+    </style>
+</head>
+
+<body class="dark-mode overflow-hidden">
+
+    <!-- Map Container -->
+    <div id="map"></div>
+
+    <!-- Header & Controls -->
+    <header id="header" class="glass-panel fixed top-4 left-1/2 -translate-x-1/2 w-[95%] max-w-5xl p-4 flex items-center gap-4 z-10">
+        <!-- Title and Image -->
+        <div class="flex items-center gap-3 mr-4 flex-shrink-0">
+            <img src="https://upload.wikimedia.org/wikipedia/commons/4/41/Delhi_Metro_train.jpg" alt="Metro Train" class="h-10 w-12 rounded-md object-cover hidden sm:block">
+            <h1 class="text-lg font-bold whitespace-nowrap">Delhi Metro</h1>
+        </div>
+        
+        <!-- Input Fields -->
+        <div class="relative flex-grow">
+            <i class="bi bi-geo-alt-fill absolute top-1/2 left-3 -translate-y-1/2 text-indigo-400"></i>
+            <input id="source" type="text" placeholder="Source Station" class="input-field w-full pl-10 pr-4 py-2 rounded-lg bg-transparent border border-gray-600 focus:border-indigo-500">
+        </div>
+
+        <button id="swap-btn" class="p-2 rounded-full hover:bg-gray-700 transition duration-300">
+            <i class="bi bi-arrow-left-right text-lg"></i>
+        </button>
+
+        <div class="relative flex-grow">
+            <i class="bi bi-flag-fill absolute top-1/2 left-3 -translate-y-1/2 text-pink-400"></i>
+            <input id="destination" type="text" placeholder="Destination Station" class="input-field w-full pl-10 pr-4 py-2 rounded-lg bg-transparent border border-gray-600 focus:border-pink-500">
+        </div>
+        
+        <!-- Find Route Button -->
+        <button id="find-route-btn" class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold transition duration-300 disabled:bg-gray-500 disabled:cursor-not-allowed" disabled>Find Route</button>
+
+        <!-- Theme Toggle -->
+        <button id="theme-toggle" class="p-2 rounded-full hover:bg-gray-700 transition duration-300">
+            <i id="theme-icon" class="bi bi-moon-stars-fill text-lg"></i>
+        </button>
+    </header>
+
+    <!-- Route List Panel -->
+    <div id="route-list-container" class="glass-panel fixed top-24 right-4 w-72 max-h-[calc(100vh-8rem)] p-4 z-10 hidden flex flex-col">
+        <h3 class="text-lg font-bold bg-clip-text text-transparent bg-gradient-to-r from-indigo-400 to-pink-400 mb-3 text-center">Stations on Route</h3>
+        <ul id="route-stations-list" class="flex-grow overflow-y-auto pr-2">
+            <!-- Station list will be populated here -->
+        </ul>
+    </div>
+
+    <!-- Floating Action Buttons -->
+    <div class="fixed bottom-4 left-4 flex flex-col gap-3 z-10">
+         <button id="reset-btn" class="glass-panel w-12 h-12 rounded-full flex items-center justify-center text-xl hover:bg-indigo-500 hover:text-white transition duration-300" title="Reset Route">
+            <i class="bi bi-arrow-counterclockwise"></i>
+        </button>
+        <button id="center-btn" class="glass-panel w-12 h-12 rounded-full flex items-center justify-center text-xl hover:bg-pink-500 hover:text-white transition duration-300" title="Center Map">
+            <i class="bi bi-bullseye"></i>
+        </button>
+    </div>
+
+    <!-- Filter Buttons -->
+    <div id="filter-container" class="fixed bottom-4 left-1/2 -translate-x-1/2 flex gap-3 z-10 glass-panel p-2 rounded-full">
+         <button class="filter-btn active px-4 py-2 rounded-full text-sm font-semibold transition" data-mode="time">Shortest Time</button>
+         <button class="filter-btn px-4 py-2 rounded-full text-sm font-semibold transition" data-mode="stops">Fewest Stops</button>
+         <button class="filter-btn px-4 py-2 rounded-full text-sm font-semibold transition" data-mode="transfers">Least Transfers</button>
+    </div>
+
+<script>
+// --- CORE APPLICATION LOGIC --- //
+document.addEventListener('DOMContentLoaded', () => {
+
+    // --- DATA: Delhi Metro Network (Sample) --- //
+    // In a real app, this would be fetched from a backend API.
+    const LINE_COLORS = {
+        "Red": "#EE352E", "Yellow": "#FFD700", "Blue": "#0033A0", "Green": "#008000",
+        "Violet": "#8A2BE2", "Pink": "#FF69B4", "Magenta": "#FF00FF", "Gray": "#808080", "Aqua": "#00FFFF", "Orange": "#FFA500"
+    };
+
+    const STATIONS = {
+        'S01': { name: 'Rajiv Chowk', lat: 28.6328, lng: 77.2195, lines: ['Yellow', 'Blue'] },
+        'S02': { name: 'New Delhi', lat: 28.642, lng: 77.221, lines: ['Yellow', 'Aqua'] },
+        'S03': { name: 'Chandni Chowk', lat: 28.656, lng: 77.23, lines: ['Yellow'] },
+        'S04': { name: 'Kashmere Gate', lat: 28.665, lng: 77.228, lines: ['Yellow', 'Red', 'Violet'] },
+        'S05': { name: 'Mandi House', lat: 28.626, lng: 77.234, lines: ['Blue', 'Violet'] },
+        'S06': { name: 'Barakhamba Road', lat: 28.630, lng: 77.226, lines: ['Blue'] },
+        'S07': { name: 'ITO', lat: 28.631, lng: 77.243, lines: ['Violet'] },
+        'S08': { name: 'Netaji Subhash Place', lat: 28.694, lng: 77.159, lines: ['Red', 'Pink'] },
+        'S09': { name: 'Inderlok', lat: 28.673, lng: 77.172, lines: ['Red', 'Green'] },
+        'S10': { name: 'Kirti Nagar', lat: 28.653, lng: 77.15, lines: ['Blue', 'Green'] },
+        'S11': { name: 'Lajpat Nagar', lat: 28.567, lng: 77.24, lines: ['Violet', 'Pink'] },
+        'S12': { name: 'INA', lat: 28.574, lng: 77.218, lines: ['Yellow', 'Pink'] },
+        'S13': { name: 'Hauz Khas', lat: 28.544, lng: 77.205, lines: ['Yellow', 'Magenta'] },
+        'S14': { name: 'Janakpuri West', lat: 28.629, lng: 77.08, lines: ['Blue', 'Magenta'] },
+        'S15': { name: 'Botanical Garden', lat: 28.56, lng: 77.33, lines: ['Blue', 'Magenta'] },
+        'S16': { name: 'Anand Vihar', lat: 28.647, lng: 77.31, lines: ['Blue', 'Pink'] },
+    };
+
+    const GRAPH = {
+        'S01': [{ to: 'S02', time: 2, line: 'Yellow' }, { to: 'S06', time: 3, line: 'Blue' }],
+        'S02': [{ to: 'S01', time: 2, line: 'Yellow' }, { to: 'S03', time: 3, line: 'Yellow' }],
+        'S03': [{ to: 'S02', time: 3, line: 'Yellow' }, { to: 'S04', time: 2, line: 'Yellow' }],
+        'S04': [{ to: 'S03', time: 2, line: 'Yellow' }, { to: 'S09', time: 4, line: 'Red' }, { to: 'S07', time: 5, line: 'Violet' }],
+        'S05': [{ to: 'S06', time: 2, line: 'Blue' }, { to: 'S07', time: 1, line: 'Violet' }],
+        'S06': [{ to: 'S01', time: 3, line: 'Blue' }, { to: 'S05', time: 2, line: 'Blue' }],
+        'S07': [{ to: 'S05', time: 1, line: 'Violet' }, { to: 'S04', time: 5, line: 'Violet' }],
+        'S08': [{ to: 'S09', time: 3, line: 'Red' }, { to: 'S12', time: 10, line: 'Pink' }],
+        'S09': [{ to: 'S04', time: 4, line: 'Red' }, { to: 'S08', time: 3, line: 'Red' }, { to: 'S10', time: 5, line: 'Green' }],
+        'S10': [{ to: 'S09', time: 5, line: 'Green' }, { to: 'S14', time: 8, line: 'Blue' }],
+        'S11': [{ to: 'S05', time: 6, line: 'Violet' }, { to: 'S12', time: 3, line: 'Pink' }],
+        'S12': [{ to: 'S11', time: 3, line: 'Pink' }, { to: 'S13', time: 4, line: 'Yellow' }, { to: 'S08', time: 10, line: 'Pink' }],
+        'S13': [{ to: 'S12', time: 4, line: 'Yellow' }, { to: 'S14', time: 9, line: 'Magenta' }],
+        'S14': [{ to: 'S10', time: 8, line: 'Blue' }, { to: 'S13', time: 9, line: 'Magenta' }, { to: 'S15', time: 12, line: 'Magenta' }],
+        'S15': [{ to: 'S14', time: 12, line: 'Magenta' }, { to: 'S16', time: 7, line: 'Blue' }],
+        'S16': [{ to: 'S15', time: 7, line: 'Blue' }],
+    };
+
+    // --- State Management --- //
+    let currentRoute = null;
+    let sourceStationId = null;
+    let destinationStationId = null;
+    let currentMode = 'time';
+
+    // --- UI Element References --- //
+    const sourceInput = document.getElementById('source');
+    const destinationInput = document.getElementById('destination');
+    const filterButtons = document.querySelectorAll('.filter-btn');
+    const findRouteBtn = document.getElementById('find-route-btn');
+
+    // --- Map Initialization --- //
+    const DELHI_CENTER = [28.6139, 77.2090];
+    const map = L.map('map', { zoomControl: false }).setView(DELHI_CENTER, 12);
+
+    const tileLayers = {
+        dark: L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
+        }),
+        light: L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+        })
+    };
+    tileLayers.dark.addTo(map);
+
+    let stationMarkersLayer = L.layerGroup().addTo(map);
+    let routeLayer = L.layerGroup().addTo(map);
+    
+    // --- Core Functions --- //
+
+    // Dijkstra's Algorithm Implementation
+    function findShortestPath(startNode, endNode, mode = 'time') {
+        class PriorityQueue {
+            constructor() { this.elements = []; }
+            enqueue(element, priority) { this.elements.push({ element, priority }); this.sort(); }
+            dequeue() { return this.elements.shift(); }
+            sort() { this.elements.sort((a, b) => a.priority - b.priority); }
+            isEmpty() { return this.elements.length === 0; }
+        }
+
+        const distances = {};
+        const prev = {};
+        const lines = {};
+        const pq = new PriorityQueue();
+        const transferPenalty = 5; // 5 minutes penalty for changing lines
+
+        Object.keys(GRAPH).forEach(node => {
+            distances[node] = Infinity;
+            prev[node] = null;
+        });
+
+        distances[startNode] = 0;
+        pq.enqueue(startNode, 0);
+
+        while (!pq.isEmpty()) {
+            const { element: currentNode } = pq.dequeue();
+            if (currentNode === endNode) break;
+
+            GRAPH[currentNode]?.forEach(neighbor => {
+                const currentLine = lines[currentNode];
+                let weight;
+                let isTransfer = currentLine && neighbor.line !== currentLine;
+
+                switch (mode) {
+                    case 'stops':
+                        weight = 1 + (isTransfer ? 100 : 0); // Heavily penalize transfers
+                        break;
+                    case 'transfers':
+                        weight = 1 + (isTransfer ? 1000 : 0); // Even more heavily penalize transfers
+                        break;
+                    default: // 'time'
+                        weight = neighbor.time + (isTransfer ? transferPenalty : 0);
+                        break;
+                }
+
+                const newDist = distances[currentNode] + weight;
+                if (newDist < distances[neighbor.to]) {
+                    distances[neighbor.to] = newDist;
+                    prev[neighbor.to] = currentNode;
+                    lines[neighbor.to] = neighbor.line;
+                    pq.enqueue(neighbor.to, newDist);
+                }
+            });
+        }
+        
+        // Reconstruct path
+        const path = [];
+        let current = endNode;
+        while (current) {
+            path.unshift({
+                id: current,
+                name: STATIONS[current].name,
+                line: lines[current]
+            });
+            current = prev[current];
+        }
+        
+        if (path.length > 1) path[0].line = lines[path[1].id]; // Set line for source station
+        return path.length > 1 ? { path, distance: distances[endNode] } : null;
+    }
+
+    // Draw elements on map
+    function drawMetroNetwork() {
+        stationMarkersLayer.clearLayers();
+        // Draw Lines
+        const drawnEdges = new Set();
+        for (const stationId in GRAPH) {
+            GRAPH[stationId].forEach(edge => {
+                const edgeId = [stationId, edge.to].sort().join('-');
+                if (!drawnEdges.has(edgeId)) {
+                    L.polyline([
+                        [STATIONS[stationId].lat, STATIONS[stationId].lng],
+                        [STATIONS[edge.to].lat, STATIONS[edge.to].lng]
+                    ], { color: LINE_COLORS[edge.line], weight: 3, opacity: 0.6 }).addTo(stationMarkersLayer);
+                    drawnEdges.add(edgeId);
+                }
+            });
+        }
+
+        // Draw Stations
+        for (const id in STATIONS) {
+            const station = STATIONS[id];
+            const isInterchange = station.lines.length > 1;
+            const marker = L.marker([station.lat, station.lng], {
+                icon: L.divIcon({
+                    className: `station-marker ${isInterchange ? 'station-marker-interchange' : ''}`,
+                    html: `<div style="background-color: ${LINE_COLORS[station.lines[0]]}; width: 10px; height: 10px; border-radius: 50%;"></div>`,
+                    iconSize: [10, 10],
+                    iconAnchor: [5, 5]
+                })
+            }).bindTooltip(station.name);
+            marker.on('click', () => handleStationClick(id));
+            marker.addTo(stationMarkersLayer);
+        }
+    }
+
+    function drawRoute(routePath) {
+        routeLayer.clearLayers();
+        if (!routePath) return;
+
+        let currentLine = routePath[0].line;
+        let segmentPoints = [[STATIONS[routePath[0].id].lat, STATIONS[routePath[0].id].lng]];
+
+        for (let i = 1; i < routePath.length; i++) {
+            const stationId = routePath[i].id;
+            segmentPoints.push([STATIONS[stationId].lat, STATIONS[stationId].lng]);
+
+            if (routePath[i].line !== currentLine || i === routePath.length - 1) {
+                if (segmentPoints.length > 1) {
+                    L.polyline(segmentPoints, {
+                        color: LINE_COLORS[currentLine],
+                        weight: 8,
+                        opacity: 1,
+                        className: 'route-path'
+                    }).addTo(routeLayer);
+                }
+                currentLine = routePath[i].line;
+                segmentPoints = [[STATIONS[stationId].lat, STATIONS[stationId].lng]];
+            }
+        }
+        
+        // Animate station markers on the route
+        routePath.forEach(({ id }) => {
+            const station = STATIONS[id];
+            L.marker([station.lat, station.lng], {
+                icon: L.divIcon({
+                    className: 'station-marker',
+                    html: `<div style="animation: pulse 1.5s infinite; background-color: ${LINE_COLORS[routePath.find(s=>s.id===id).line]}; width: 12px; height: 12px; border-radius: 50%;"></div>`,
+                    iconSize: [12, 12],
+                    iconAnchor: [6, 6]
+                })
+            }).addTo(routeLayer);
+        });
+
+        const routeBounds = L.latLngBounds(routePath.map(s => [STATIONS[s.id].lat, STATIONS[s.id].lng]));
+        map.flyToBounds(routeBounds, { padding: [50, 50] });
+    }
+
+    // Handle user interactions
+    function handleStationClick(stationId) {
+        if (!sourceStationId || sourceStationId === stationId) {
+            sourceStationId = stationId;
+            sourceInput.value = STATIONS[stationId].name;
+        } else if (!destinationStationId) {
+            destinationStationId = stationId;
+            destinationInput.value = STATIONS[stationId].name;
+        } else { // Both are filled, so start a new search
+            sourceStationId = stationId;
+            sourceInput.value = STATIONS[stationId].name;
+            destinationStationId = null;
+            destinationInput.value = '';
+            resetRouteVisuals(); // Just clear the old route
+        }
+        checkFormValidity();
+    }
+
+    // --- MODIFIED FUNCTION --- //
+    function calculateAndDisplayRoute() {
+        if (!sourceStationId || !destinationStationId) return;
+
+        // 1. Always clear previous route visuals before starting a new search.
+        resetRouteVisuals();
+
+        // 2. Provide user feedback during search
+        findRouteBtn.disabled = true;
+        findRouteBtn.textContent = 'Finding...';
+
+        // Using a small timeout to allow the UI to update with "Finding..."
+        // before the main thread gets busy with calculation (even if it's fast).
+        setTimeout(() => {
+            currentRoute = findShortestPath(sourceStationId, destinationStationId, currentMode);
+            drawRoute(currentRoute?.path);
+            displayRouteDetails(currentRoute?.path);
+            
+            // 3. Re-enable the button after the search is complete.
+            findRouteBtn.disabled = false;
+            findRouteBtn.textContent = 'Find Route';
+        }, 50); // 50ms is enough for the UI to repaint.
+    }
+    
+    function displayRouteDetails(path) {
+        const routeListContainer = document.getElementById('route-list-container');
+        const routeStationsList = document.getElementById('route-stations-list');
+
+        if (!path) {
+            routeListContainer.classList.add('hidden');
+            return;
+        }
+
+        let detailsHtml = '';
+        let currentLine = null;
+
+        path.forEach((stop, index) => {
+            if (stop.line !== currentLine) {
+                currentLine = stop.line;
+                if (index > 0) { // It's a transfer
+                    detailsHtml += `
+                        <li class="my-2 text-xs font-semibold p-1 rounded-md bg-black/30 text-center">
+                            Change to <span style="color: ${LINE_COLORS[stop.line]}">${stop.line} Line</span>
+                        </li>
+                    `;
+                }
+            }
+            detailsHtml += `
+                <li class="flex items-center gap-3 my-1">
+                    <div class="w-4 h-4 rounded-full border-2 flex-shrink-0" style="border-color: ${LINE_COLORS[currentLine]};"></div>
+                    <span class="text-sm">${stop.name}</span>
+                </li>
+            `;
+        });
+
+        routeStationsList.innerHTML = detailsHtml;
+        routeListContainer.classList.remove('hidden');
+    }
+
+    function resetRouteVisuals() {
+        currentRoute = null;
+        routeLayer.clearLayers();
+        document.getElementById('route-list-container').classList.add('hidden');
+    }
+
+    function resetRoute() {
+        sourceInput.value = '';
+        destinationInput.value = '';
+        sourceStationId = null;
+        destinationStationId = null;
+        resetRouteVisuals();
+        checkFormValidity();
+    }
+    
+    function checkFormValidity() {
+        findRouteBtn.disabled = !(sourceStationId && destinationStationId);
+    }
+
+    // Autocomplete for input fields
+    function autocomplete(inp, arr) {
+        let currentFocus;
+        inp.addEventListener("input", function(e) {
+            let a, b, i, val = this.value;
+            closeAllLists();
+            if (!val) { return false;}
+            currentFocus = -1;
+            a = document.createElement("DIV");
+            a.setAttribute("id", this.id + "autocomplete-list");
+            a.setAttribute("class", "autocomplete-items glass-panel");
+            this.parentNode.appendChild(a);
+
+            for (i = 0; i < arr.length; i++) {
+                if (arr[i].name.substr(0, val.length).toUpperCase() == val.toUpperCase()) {
+                    b = document.createElement("DIV");
+                    b.innerHTML = "<strong>" + arr[i].name.substr(0, val.length) + "</strong>";
+                    b.innerHTML += arr[i].name.substr(val.length);
+                    b.innerHTML += "<input type='hidden' value='" + arr[i].name + "' data-id='" + arr[i].id + "'>";
+                    b.addEventListener("click", function(e) {
+                        inp.value = this.getElementsByTagName("input")[0].value;
+                        const stationId = this.getElementsByTagName("input")[0].getAttribute('data-id');
+                        if (inp.id === 'source') sourceStationId = stationId;
+                        else destinationStationId = stationId;
+                        closeAllLists();
+                        checkFormValidity();
+                    });
+                    a.appendChild(b);
+                }
+            }
+        });
+
+        inp.addEventListener("keydown", function(e) {
+            let x = document.getElementById(this.id + "autocomplete-list");
+            if (x) x = x.getElementsByTagName("div");
+            if (e.keyCode == 40) { // Arrow DOWN
+                currentFocus++;
+                addActive(x);
+            } else if (e.keyCode == 38) { // Arrow UP
+                currentFocus--;
+                addActive(x);
+            } else if (e.keyCode == 13) { // Enter
+                e.preventDefault();
+                if (currentFocus > -1) {
+                    if (x) x[currentFocus].click();
+                }
+            }
+        });
+
+        function addActive(x) {
+            if (!x) return false;
+            removeActive(x);
+            if (currentFocus >= x.length) currentFocus = 0;
+            if (currentFocus < 0) currentFocus = (x.length - 1);
+            x[currentFocus].classList.add("autocomplete-active");
+        }
+
+        function removeActive(x) {
+            for (let i = 0; i < x.length; i++) {
+                x[i].classList.remove("autocomplete-active");
+            }
+        }
+
+        function closeAllLists(elmnt) {
+            const x = document.getElementsByClassName("autocomplete-items");
+            for (let i = 0; i < x.length; i++) {
+                if (elmnt != x[i] && elmnt != inp) {
+                    x[i].parentNode.removeChild(x[i]);
+                }
+            }
+        }
+        document.addEventListener("click", function (e) {
+            closeAllLists(e.target);
+        });
+    }
+
+    // --- Event Listeners Setup --- //
+    document.getElementById('reset-btn').addEventListener('click', resetRoute);
+    document.getElementById('center-btn').addEventListener('click', () => map.flyTo(DELHI_CENTER, 12));
+    
+    document.getElementById('swap-btn').addEventListener('click', () => {
+        [sourceInput.value, destinationInput.value] = [destinationInput.value, sourceInput.value];
+        [sourceStationId, destinationStationId] = [destinationStationId, sourceStationId];
+        checkFormValidity();
+    });
+    
+    findRouteBtn.addEventListener('click', calculateAndDisplayRoute);
+
+    // Theme toggle
+    document.getElementById('theme-toggle').addEventListener('click', () => {
+        document.body.classList.toggle('light-mode');
+        document.body.classList.toggle('dark-mode');
+        const isLight = document.body.classList.contains('light-mode');
+        document.getElementById('theme-icon').className = isLight ? 'bi bi-brightness-high-fill' : 'bi bi-moon-stars-fill';
+        if (isLight) tileLayers.light.addTo(map); else tileLayers.dark.addTo(map);
+        if(isLight) tileLayers.dark.remove(); else tileLayers.light.remove();
+    });
+
+    // Filter logic
+    filterButtons.forEach(btn => {
+        btn.addEventListener('click', () => {
+            filterButtons.forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            currentMode = btn.dataset.mode;
+            // Only recalculate if a route is already active
+            if(currentRoute) {
+                calculateAndDisplayRoute();
+            }
+        });
+    });
+
+    // --- Initial Application Load --- //
+    drawMetroNetwork();
+    const stationsArray = Object.keys(STATIONS).map(id => ({ id, name: STATIONS[id].name }));
+    autocomplete(sourceInput, stationsArray);
+    autocomplete(destinationInput, stationsArray);
+
+});
+</script>
+
+</body>
+</html>
